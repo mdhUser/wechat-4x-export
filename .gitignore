@@ -1,0 +1,44 @@
+# ─── 数据（绝对不要提交）───────────────────────────
+# 解密后的数据库
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# 密钥 / 口令 / 状态
+all_keys.json
+db_key.json
+key*.json
+*keys*.json
+found_keys.txt
+activity_state.json
+kw_state.json
+config.json
+.env
+
+# 导出的聊天内容
+export/
+qq_export/
+export*.json
+export*.log
+*.csv
+*.md.bak
+db*.log
+
+# 数据库快照
+dbsnap/
+
+# ─── Python ───────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# ─── 编辑器 / 系统 ─────────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

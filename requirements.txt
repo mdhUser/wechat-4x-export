@@ -1,0 +1,13 @@
+# 核心解密：需要 pycryptodome 提供 AES / HMAC / PBKDF2
+pycryptodome>=3.19.0
+
+# message_content 是 zstd 压缩的（WCDB_CT_message_content == 4）
+zstandard>=0.22.0
+
+# 可选：实验性脚本
+#   phase2d_wide.py / phase2e_login.py / hook_image_key3.py 需要
+# frida>=16.0.0
+#
+# 可选：进程内存枚举（部分探测脚本用）
+# pymem>=1.12.0
+# psutil>=5.9.0

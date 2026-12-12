@@ -1,0 +1,16 @@
+# 统一换行符，避免 Windows 上反复出现 CRLF 噪音
+* text=auto eol=lf
+
+*.py    text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.json  text eol=lf
+*.ps1   text eol=crlf
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# 二进制（用完之后大概率会被 .gitignore 挡住，这里是双保险）
+*.db    binary
+*.woff2 binary
+*.jpg   binary
+*.png   binary
