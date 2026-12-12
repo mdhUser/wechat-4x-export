@@ -96,23 +96,47 @@ SQLCipher 4 的页面布局（`scripts/decrypt_db.py` 实现）：
 
 ## 快速开始
 
-前置：Windows 10/11、Python 3.8+、微信 4.x **已登录**。
+前置：Windows 10/11、Python 3.8+、微信 4.x **已登录并在运行**。
 
 ```powershell
-# 1. 装依赖
+# 0. 装依赖，先自检一遍（不碰数据，只告诉你缺什么）
 pip install -r requirements.txt
+python scripts/selftest.py --verbose
 
-# 2. 确认能找到数据目录（找不到就先设环境变量，见下）
+# 1. 确认能找到数据目录（找不到就先设环境变量，见下）
 python scripts/wx_paths.py
 
-# 3. 提取密钥 → all_keys.json
-python vendor/wcdb_key_tool_windows.py extract --db-dir <第 2 步打印的 db_storage 路径> --verbose
+# 2. 提取密钥 → 当前目录生成 all_keys.json
+#    要求：微信已登录、正在运行
+python vendor/wcdb_key_tool_windows.py extract --db-dir <第 1 步打印的 db_storage 路径> --verbose
 
-# 4. 解密全部数据库
-python scripts/decrypt_db.py --enc-keys all_keys.json
+# 3. 转成解密器认识的格式 → scripts/db_key.json
+python scripts/import_dbkey.py all_keys.json
 
-# 5. 导出某个联系人的聊天记录
-python scripts/export_chat.py --talker <wxid 或备注名> --out export
+# 4. 验证密钥（能列出表行数就说明对了）
+python scripts/decrypt_db.py --count
+
+# 5. 看有哪些会话，挑出你要的那一个
+python scripts/export_chat.py --list
+
+# 6. 只导出那个会话
+python scripts/export_chat.py --talker 张三 --out export
+```
+
+`--talker` 接受 **wxid / 备注 / 昵称**，而且不用打全：备注是「南工大 26土木 张三」时，
+只写 `张三` 也能命中；`wxid_xxx` 这种形式走精确匹配，不会误伤。
+
+其它常用：
+
+```powershell
+# 按时间增量（只要 2026-01-01 之后的消息）
+python scripts/export_chat.py --talker 张三 --since 2026-01-01 --out export
+
+# 一次导多个会话
+python scripts/export_chat.py --talker 张三 --talker 李四 --out export
+
+# 手动指定数据库路径（不想自动定位时）
+python scripts/export_chat.py "D:\somewhere\message_0.db" --talker 张三 --out export
 ```
 
 找不到数据目录时手动指定：
@@ -127,17 +151,18 @@ $env:WX_ACCOUNT_DIR = "C:\Users\你\Documents\xwechat_files\wxid_xxxxxxxx_abcd"
 
 | 脚本 | 作用 |
 |---|---|
-| `scripts/wx_paths.py` | 自动发现 `xwechat_files/<wxid>/db_storage`，多个账号时挑 `message_0.db` 最大的 |
-| `scripts/decrypt_db.py` | 核心解密器，支持 `--enc-keys`（每库现成密钥）和 master key 两种模式，含 WAL 合并 |
-| `scripts/export_chat.py` | 按联系人导出 Markdown / CSV，处理 zstd 压缩与发送者映射 |
-| `scripts/daily_export.py` | 定时增量导出（水位过滤），只导出白名单会话 |
+| `scripts/selftest.py` | 环境自检：Python / 依赖 / 数据目录 / 库文件 / 微信是否在运行 / vendor 是否齐 |
+| `scripts/wx_paths.py` | 自动发现 `xwechat_files/<wxid>/db_storage`，多账号时挑 `message_0.db` 最大的 |
+| `scripts/import_dbkey.py` | 把 `all_keys.json` 或 64 位 hex 的 master key 转成 `db_key.json` |
+| `scripts/decrypt_db.py` | 核心解密器；`--count` 验证密钥，`--out` 落盘，`--no-verify` 跳过 HMAC |
+| `scripts/export_chat.py` | 导聊天记录为 Markdown；`--list` 列会话，`--talker` 过滤，`--since` 增量，`--prune` 清旧文件 |
+| `scripts/export_biz.py` | 导出公众号文章（`--all` 关掉白名单，`--db-root` 指定库） |
+| `scripts/daily_export.py` | 定时增量导出（水位过滤 + 会话白名单） |
 | `scripts/decrypt_dat.py` | 解密 `.dat` 图片（V1 / V2 两套格式） |
 | `scripts/media_archive.py` | 按会话 + 月份归档图片/视频/语音 |
-| `scripts/export_biz.py` | 导出公众号文章 |
-| `scripts/activity_check.py` | 判断微信是否在前台活跃（避免打扰 / 避免风控） |
-| `scripts/import_dbkey.py` | 把外部拿到的密钥导入 `db_key.json` |
-| `scripts/phase2*.py` `phase3_verify3.py` `find_image_key.py` `hook_image_key3.py` `wxam.py` | 实验性：Frida 抓口令、图片密钥扫描、内存页校验 |
-| `vendor/wcdb_key_tool_windows.py` | 第三方密钥提取器（`com.Tencent.WCDB.Config.Cipher` 扫描） |
+| `scripts/activity_check.py` | 判断微信是否在前台活跃（避免打扰 / 降低风控） |
+| `scripts/phase2*.py`、`phase3_verify3.py`、`find_image_key.py`、`hook_image_key3.py`、`wxam.py` | 实验性：Frida 抓口令、图片密钥扫描、内存页校验 |
+| `vendor/wcdb_key_tool_windows.py` | 第三方密钥提取器（`Config.Cipher` 扫描，`extract` / `decrypt` 两个子命令） |
 
 ---
 

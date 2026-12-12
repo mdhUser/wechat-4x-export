@@ -87,22 +87,48 @@ The decrypted file is plain SQLite.
 
 ## Quick start
 
-Requirements: Windows 10/11, Python 3.8+, WeChat 4.x **logged in**.
+Requirements: Windows 10/11, Python 3.8+, WeChat 4.x **logged in and running**.
 
 ```powershell
+# 0. install deps, then check the environment (touches no data, just tells you what's missing)
 pip install -r requirements.txt
+python scripts/selftest.py --verbose
 
-# locate the data directory
+# 1. confirm the data directory is discoverable
 python scripts/wx_paths.py
 
-# extract keys -> all_keys.json
-python vendor/wcdb_key_tool_windows.py extract --db-dir <db_storage path> --verbose
+# 2. extract keys -> all_keys.json in the current directory
+#    requires WeChat to be logged in and running
+python vendor/wcdb_key_tool_windows.py extract --db-dir <db_storage path from step 1> --verbose
 
-# decrypt everything
-python scripts/decrypt_db.py --enc-keys all_keys.json
+# 3. convert to the format the decryptor expects -> scripts/db_key.json
+python scripts/import_dbkey.py all_keys.json
 
-# export one conversation
-python scripts/export_chat.py --talker <wxid or remark> --out export
+# 4. verify (if it lists table row counts, the key is right)
+python scripts/decrypt_db.py --count
+
+# 5. list conversations and pick the one you want
+python scripts/export_chat.py --list
+
+# 6. export just that conversation
+python scripts/export_chat.py --talker Alice --out export
+```
+
+`--talker` accepts a **wxid, a remark, or a nickname**, and does not need the full string: if the
+remark is `NJTech 26 Civil Alice`, passing `Alice` still matches. Values shaped like `wxid_...` use
+exact matching so they cannot hit an unrelated conversation.
+
+More:
+
+```powershell
+# incremental: only messages after a date
+python scripts/export_chat.py --talker Alice --since 2026-01-01 --out export
+
+# several conversations at once
+python scripts/export_chat.py --talker Alice --talker Bob --out export
+
+# explicit database path
+python scripts/export_chat.py "D:\somewhere\message_0.db" --talker Alice --out export
 ```
 
 If auto-detection fails:
@@ -117,17 +143,18 @@ $env:WX_ACCOUNT_DIR = "C:\Users\you\Documents\xwechat_files\wxid_xxxxxxxx_abcd"
 
 | Script | Purpose |
 |---|---|
+| `scripts/selftest.py` | environment check: Python, deps, data dir, DB files, whether WeChat is running, vendored tool present |
 | `scripts/wx_paths.py` | discover `xwechat_files/<wxid>/db_storage`; picks the account with the largest `message_0.db` |
-| `scripts/decrypt_db.py` | core decryptor; supports `--enc-keys` (per-DB keys) and master-key mode; merges WAL |
-| `scripts/export_chat.py` | export per conversation to Markdown/CSV; handles zstd and sender mapping |
+| `scripts/import_dbkey.py` | convert `all_keys.json` or a 64-hex master key into `db_key.json` |
+| `scripts/decrypt_db.py` | core decryptor; `--count` verifies the key, `--out` writes files, `--no-verify` skips HMAC |
+| `scripts/export_chat.py` | export conversations to Markdown; `--list`, `--talker`, `--since`, `--prune` |
+| `scripts/export_biz.py` | export official-account articles (`--all` disables the whitelist, `--db-root` sets the DB dir) |
 | `scripts/daily_export.py` | incremental scheduled export with a high-water mark and whitelist |
 | `scripts/decrypt_dat.py` | decrypt `.dat` images (V1 / V2) |
 | `scripts/media_archive.py` | archive images/video/voice by conversation and month |
-| `scripts/export_biz.py` | export official-account articles |
 | `scripts/activity_check.py` | detect whether WeChat is active in the foreground |
-| `scripts/import_dbkey.py` | import externally obtained keys into `db_key.json` |
 | `scripts/phase2*.py`, `phase3_verify3.py`, `find_image_key.py`, `hook_image_key3.py`, `wxam.py` | experimental: Frida capture, image-key scanning, memory page verification |
-| `vendor/wcdb_key_tool_windows.py` | third-party key extractor (`Config.Cipher` scan) |
+| `vendor/wcdb_key_tool_windows.py` | third-party key extractor (`Config.Cipher` scan; `extract` / `decrypt` subcommands) |
 
 ---
 
