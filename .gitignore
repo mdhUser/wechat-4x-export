@@ -9,18 +9,24 @@
 # 密钥 / 口令 / 状态
 all_keys.json
 db_key.json
+image_key.json
+wechat-passphrase.json
 key*.json
 *keys*.json
 found_keys.txt
 activity_state.json
 kw_state.json
+export_watermark.json
 config.json
 .env
 
-# 导出的聊天内容
+# 导出的聊天内容与媒体
 export/
+decrypted/
+media/
 qq_export/
 export*.json
+export.log
 export*.log
 *.csv
 *.md.bak

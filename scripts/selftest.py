@@ -2,8 +2,8 @@
 """
 环境自检：不碰真实数据，只检查「能不能跑起来」。
 
-    python scripts/selftest.py
-    python scripts/selftest.py --verbose
+    python3 scripts/selftest.py
+    python3 scripts/selftest.py --verbose
 
 退出码：0 = 可以继续，1 = 有致命项未通过。
 """
@@ -13,6 +13,8 @@ import argparse
 import json
 import os
 import platform
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -39,24 +41,89 @@ def _wx_running() -> bool:
     try:
         import psutil
 
+        targets = ("wechat", "weixin.exe", "wechat.exe")
         return any(
-            (p.info.get("name") or "").lower() in ("weixin.exe", "wechat.exe")
+            (p.info.get("name") or "").lower() in targets
             for p in psutil.process_iter(["name"])
         )
     except Exception:  # noqa: BLE001
         pass
     try:
-        import subprocess
+        if sys.platform == "darwin":
+            r = subprocess.run(
+                ["pgrep", "-x", "WeChat"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            return r.returncode == 0 and bool(r.stdout.strip())
+        if os.name == "nt":
+            out = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq Weixin.exe"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout
+            return "Weixin.exe" in out
+    except Exception:  # noqa: BLE001
+        return False
+    return False
 
-        out = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq Weixin.exe"],
+
+def _has_db_key() -> bool:
+    return (ROOT / "scripts" / "db_key.json").is_file() or (
+        ROOT / "db_key.json"
+    ).is_file()
+
+
+def _check_macos_codesign(verbose: bool) -> None:
+    app = Path("/Applications/WeChat.app")
+    if not app.exists():
+        check("微信应用签名", WARN, "未找到 /Applications/WeChat.app（如安装在其它路径可忽略）")
+        return
+    try:
+        r = subprocess.run(
+            ["codesign", "-dv", str(app)],
             capture_output=True,
             text=True,
             timeout=10,
-        ).stdout
-        return "Weixin.exe" in out
-    except Exception:  # noqa: BLE001
-        return False
+        )
+        out = (r.stderr or "") + "\n" + (r.stdout or "")
+    except Exception as e:  # noqa: BLE001
+        check("微信应用签名", WARN, f"codesign 检查失败：{e}")
+        return
+
+    if verbose:
+        for line in out.splitlines():
+            if any(k in line for k in ("Signature=", "CodeDirectory", "Identifier=")):
+                note(f"- {line.strip()}")
+
+    has_adhoc = "Signature=adhoc" in out or "(adhoc)" in out
+    has_runtime = (
+        "0x10000" in out
+        or "(runtime)" in out
+        or ",runtime" in out
+        or "(runtime," in out
+    )
+
+    if has_adhoc and not has_runtime:
+        check("微信应用签名", OK, "已 ad-hoc 重签名（无 Hardened Runtime），可提取密钥")
+    elif has_runtime:
+        if _has_db_key():
+            check(
+                "微信应用签名",
+                OK,
+                "官方签名（Hardened Runtime），已有 db_key.json，离线解密不受影响",
+            )
+        else:
+            check(
+                "微信应用签名",
+                WARN,
+                "检测到 Hardened Runtime — 首次提取密钥前需先 ad-hoc 重签名："
+                "sudo codesign --force --deep --sign - /Applications/WeChat.app 并重启微信",
+            )
+    else:
+        check("微信应用签名", OK, "未检测到 Hardened Runtime")
 
 
 def main() -> int:
@@ -64,6 +131,9 @@ def main() -> int:
     ap.add_argument("--verbose", action="store_true", help="打印更多细节")
     args = ap.parse_args()
     verbose = args.verbose
+
+    is_mac = sys.platform == "darwin"
+    is_win = os.name == "nt"
 
     print("=" * 62)
     print(" wechat-4x-export 环境自检")
@@ -76,10 +146,10 @@ def main() -> int:
         check("Python 版本", FAIL, f"{platform.python_version()} — 需要 3.8+")
 
     # ── 2. 平台 ──
-    if os.name == "nt":
+    if is_win or is_mac:
         check("操作系统", OK, platform.platform())
     else:
-        check("操作系统", FAIL, f"{platform.system()} — 本工具只支持 Windows")
+        check("操作系统", FAIL, f"{platform.system()} — 本工具仅支持 Windows / macOS")
 
     # ── 3. 依赖 ──
     try:
@@ -93,15 +163,33 @@ def main() -> int:
         import zstandard
 
         check("zstandard", OK, getattr(zstandard, "__version__", "?"))
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
         check("zstandard", WARN, "未安装 — 压缩消息会退化成占位文本（pip install zstandard）")
 
-    try:
-        import frida  # noqa: F401
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        check("ffmpeg", OK, ffmpeg_bin)
+    else:
+        check("ffmpeg", WARN, "未安装 — 仅 wxam.py 转码 WXGF 原图需要（可选）")
 
-        check("frida", OK, "可用（phase2*/hook_image_key3 能跑）")
-    except Exception:  # noqa: BLE001
-        check("frida", WARN, "未安装 — 只有实验性脚本需要，主流程不用")
+    if is_mac:
+        lldb_bin = shutil.which("lldb")
+        if lldb_bin:
+            check("lldb", OK, lldb_bin)
+        else:
+            check(
+                "lldb",
+                WARN,
+                "未安装 — 微信 4.1+/4.2+ 首次抓 passphrase 需要：xcode-select --install",
+            )
+        _check_macos_codesign(verbose)
+    else:
+        try:
+            import frida  # noqa: F401
+
+            check("frida", OK, "可用（phase2*/hook_image_key3 能跑）")
+        except Exception as e:  # noqa: BLE001
+            check("frida", WARN, "未安装 — 只有实验性脚本需要，主流程不用")
 
     # ── 4. 微信数据目录 ──
     wx = None
@@ -163,25 +251,42 @@ def main() -> int:
             check("微信数据目录", FAIL, f"wx_paths 出错：{e}")
 
     # ── 5. 密钥文件 ──
-    for name in ("all_keys.json", "db_key.json"):
-        p = ROOT / name
+    key_candidates = [
+        ("all_keys.json", ROOT / "all_keys.json"),
+        ("scripts/db_key.json", ROOT / "scripts" / "db_key.json"),
+    ]
+    if (ROOT / "db_key.json").exists():
+        key_candidates.append(("db_key.json", ROOT / "db_key.json"))
+    for label, p in key_candidates:
         if p.exists():
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
                 n = len(data) if isinstance(data, (list, dict)) else "?"
-                check(f"密钥文件 {name}", OK, f"{n} 条")
+                check(f"密钥文件 {label}", OK, f"{n} 条")
             except Exception as e:  # noqa: BLE001
-                check(f"密钥文件 {name}", WARN, f"存在但解析失败：{e}")
+                check(f"密钥文件 {label}", WARN, f"存在但解析失败：{e}")
         elif verbose:
-            check(f"密钥文件 {name}", WARN, "不存在（extract 之后生成）")
+            check(f"密钥文件 {label}", WARN, "不存在（extract / import_dbkey 之后生成）")
 
     # ── 6. vendor ──
-    v = ROOT / "vendor" / "wcdb_key_tool_windows.py"
-    check(
-        "vendor 密钥工具",
-        OK if v.exists() else FAIL,
-        "存在" if v.exists() else "缺失 — 重新 clone 仓库",
-    )
+    if is_mac:
+        v_mac = ROOT / "vendor" / "wcdb_key_tool_macos.py"
+        v_leg = ROOT / "vendor" / "wcdb_legacy_scan.py"
+        missing = [p.name for p in (v_mac, v_leg) if not p.exists()]
+        check(
+            "vendor 密钥工具",
+            OK if not missing else FAIL,
+            "存在（wcdb_key_tool_macos.py + wcdb_legacy_scan.py）"
+            if not missing
+            else f"缺失 {', '.join(missing)} — 重新 clone 仓库",
+        )
+    else:
+        v = ROOT / "vendor" / "wcdb_key_tool_windows.py"
+        check(
+            "vendor 密钥工具",
+            OK if v.exists() else FAIL,
+            "存在" if v.exists() else "缺失 — 重新 clone 仓库",
+        )
 
     # ── 输出 ──
     print()
@@ -201,10 +306,19 @@ def main() -> int:
     if fails:
         print("\n先解决 FAIL 项，再跑 decrypt_db.py。")
         return 1
-    print(
-        "\n环境就绪。下一步：\n"
-        "  python vendor/wcdb_key_tool_windows.py extract --db-dir <db_storage 路径> --verbose"
-    )
+    if is_mac:
+        print(
+            "\n环境就绪。下一步：\n"
+            "  # 微信 4.1+/4.2+（首次会等你在微信里退出再重新登录一次）\n"
+            "  sudo python3 vendor/wcdb_key_tool_macos.py extract --verbose\n"
+            "  # 微信 4.0.x（仅扫描内存，无需重新登录）\n"
+            "  sudo python3 vendor/wcdb_key_tool_macos.py extract --legacy-only --verbose"
+        )
+    else:
+        print(
+            "\n环境就绪。下一步：\n"
+            "  python vendor/wcdb_key_tool_windows.py extract --db-dir <db_storage 路径> --verbose"
+        )
     return 0
 
 

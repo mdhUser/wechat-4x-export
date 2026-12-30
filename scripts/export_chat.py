@@ -21,6 +21,7 @@
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -77,8 +78,26 @@ def load_name_map(contact_data):
             pass
 
 
+def decode_message_content(mc, compress_type=0):
+    """解码单条消息正文（支持 WCDB_CT_message_content == 4 的 zstd 压缩）。"""
+    if mc is None:
+        return None
+    if isinstance(mc, (bytes, bytearray, memoryview)):
+        raw = bytes(mc)
+        if compress_type == 4 or raw[:4] == b"\x28\xb5\x2f\xfd":
+            try:
+                import zstandard as zstd
+                raw = zstd.ZstdDecompressor().decompress(
+                    raw, max_output_size=4 << 20
+                )
+            except Exception:
+                return None
+        return try_decode(raw)
+    return try_decode(mc)
+
+
 def sanitize_name(s):
-    """清理文件名中的 Windows 非法字符"""
+    """清理文件名中的非法字符"""
     for ch in '<>:"/\\|?*':
         s = s.replace(ch, "_")
     return s
@@ -152,20 +171,28 @@ def export_decrypted(data, out_dir, name_map=None, since_ts=None,
                 continue
             if match is not None and not match(raw, sname):
                 continue
+            cur.execute(f'PRAGMA table_info("{t}")')
+            tcols = {r[1] for r in cur.fetchall()}
+            has_ct = "WCDB_CT_message_content" in tcols
+            sel = (
+                "local_id, create_time, message_content, WCDB_CT_message_content"
+                if has_ct
+                else "local_id, create_time, message_content, 0"
+            )
             if since_ts:
-                cur.execute(f'SELECT local_id, create_time, message_content '
+                cur.execute(f'SELECT {sel} '
                             f'FROM "{t}" WHERE create_time > ? ORDER BY local_id',
                             (since_ts,))
             else:
-                cur.execute(f'SELECT local_id, create_time, message_content '
+                cur.execute(f'SELECT {sel} '
                             f'FROM "{t}" ORDER BY local_id')
             rows = cur.fetchall()
             if not rows:
                 continue
             lines = []
             msgs = 0
-            for lid, ctime, mc in rows:
-                text = try_decode(mc)
+            for lid, ctime, mc, ct in rows:
+                text = decode_message_content(mc, ct or 0)
                 if text is None:
                     continue
                 ts = time.strftime("%Y-%m-%d %H:%M",

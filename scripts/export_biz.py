@@ -83,23 +83,13 @@ def load_biz_whitelist(cfg_path):
 def find_db_root(cli=None):
     if cli:
         return cli
-    p = os.path.join(HERE, "daily_export.py")
     try:
-        with open(p, encoding="utf-8") as f:
-            m = re.search(r'^DB_ROOT\s*=\s*r"([^"]+)"', f.read(), re.M)
-        if m and os.path.isdir(m.group(1)):
-            return m.group(1)
-    except OSError:
-        pass
-    base = os.path.join(os.path.expanduser("~"), "Documents",
-                        "xwechat_files")
-    hits = sorted(glob.glob(os.path.join(
-        base, "*", "db_storage", "message", "biz_message_0.db")))
-    if hits:
-        return os.path.dirname(os.path.dirname(hits[0]))
-    raise SystemExit(
-        "找不到微信 db_storage（默认在 文档\\xwechat_files\\<wxid>\\db_storage）。"
-        "用 --db-root 手动指定。")
+        from wx_paths import WX_DB_STORAGE
+        return str(WX_DB_STORAGE)
+    except Exception as e:
+        raise SystemExit(
+            f"找不到微信 db_storage（{e}）。用 --db-root 手动指定。"
+        )
 
 
 def snapshot(db_root, tmp):

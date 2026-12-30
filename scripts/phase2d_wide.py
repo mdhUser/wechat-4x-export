@@ -247,6 +247,9 @@ setInterval(function() {
 
 
 def toast(title, body):
+    if sys.platform != "win32":
+        print(f"[{title}] {body}", flush=True)
+        return
     ps = (
         "Add-Type -AssemblyName System.Windows.Forms;"
         "$n=[System.Windows.Forms.NotifyIcon]::new();"
@@ -259,6 +262,11 @@ def toast(title, body):
 
 
 def main():
+    if sys.platform != "win32":
+        sys.exit(
+            "[!] phase2d_wide.py 是基于 Windows Weixin.dll PE 偏移的实验性脚本。\n"
+            "    macOS 请使用：sudo python3 vendor/wcdb_key_tool_macos.py extract"
+        )
     anchor_list, _ = load_anchors()
     name_by_idx = {i: (a["rva"], a["tag"]) for i, a in enumerate(anchor_list)}
 

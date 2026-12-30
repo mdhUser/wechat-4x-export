@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""微信新消息活动检测 + 桌面通知（纯本地，零 AI 成本）
+"""微信新消息活动检测 + 桌面通知（纯本地，零 AI 成本，支持 Windows / macOS）
 在 daily_export.py 导出完成后调用：
 1. 对比 activity_state.json（按天维度，{date, counts:{会话hash:消息数}, biz:N}）
-2. 有新增消息 → Windows toast 通知（谁找你、几条）
+2. 有新增消息 → 桌面通知（macOS osascript / Windows toast，提示谁找你、几条）
 3. 无新增 → 静默退出；跨天自动重建基线
 可选 --ai：有新消息时调本机命令行智能体（自动探测，规则同 scripts/agent_runner.py）读正文生成一句话总结（默认关，隐私权衡）
-用法: python activity_check.py [--ai] [--dry]（--dry 只打印不弹通知）
+用法: python3 activity_check.py [--ai] [--dry]（--dry 只打印不弹通知）
 """
 import json
 import os
@@ -36,6 +36,8 @@ def save_state(st):
 
 def latest_export():
     import re
+    if not os.path.isdir(EXPORT_ROOT):
+        return None
     dirs = sorted([d for d in os.listdir(EXPORT_ROOT)
                    if os.path.isdir(os.path.join(EXPORT_ROOT, d))
                    and re.match(r"^\d{4}-\d{2}-\d{2}$", d)], reverse=True)
@@ -113,11 +115,31 @@ def notify(title, body, dry=False):
     print(f"[通知] {title}\n  {body}", flush=True)
     if dry:
         return
-    try:
-        from win11toast import toast
-        toast(title, body, duration="short")
-    except Exception as e:
-        print(f"toast 失败（不影响导出）: {e}", flush=True)
+    if sys.platform == "darwin":
+        try:
+            subprocess.run(
+                [
+                    "osascript",
+                    "-e", "on run argv",
+                    "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+                    "-e", "end run",
+                    "--",
+                    str(title),
+                    str(body),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=10,
+            )
+        except Exception as e:
+            print(f"通知失败（不影响导出）: {e}", flush=True)
+        return
+    if os.name == "nt":
+        try:
+            from win11toast import toast
+            toast(title, body, duration="short")
+        except Exception as e:
+            print(f"toast 失败（不影响导出）: {e}", flush=True)
 
 
 def pick_agent():

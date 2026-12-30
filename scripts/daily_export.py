@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""微信信息管理系统 · 增量导出（Windows 计划任务三班：12:00 / 18:00 / 22:00）
+"""微信信息管理系统 · 增量导出（定时任务：Windows 计划任务 / macOS launchd）
 流程：快照 6 库(+WAL) → 解密+MAC 校验 → 增量导出 Markdown（水位过滤）→
-     订阅号推送清单（biz 库 zstd 解压）→ 关键词兜底 toast → 媒体归档 → 清理
-全程离线，不碰微信进程。日志：wechat-export/export.log
+     订阅号推送清单（biz 库 zstd 解压）→ 关键词兜底桌面通知 → 媒体归档 → 清理
+全程离线，不碰微信进程。日志：export.log
 水位：export_watermark.json（{"ts": 上次班次快照时间}，5 分钟回看防漏）
 """
 import hashlib
@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 
@@ -18,12 +19,9 @@ from decrypt_db import decrypt_db, load_master
 from export_chat import (export_decrypted, export_biz_decrypted,
                          load_name_map, norm_name, sanitize_name)
 from media_archive import archive_media, load_image_key
-from wx_paths import WX_DB_STORAGE, WX_MSG_ROOT  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
-DB_ROOT = str(WX_DB_STORAGE)
-MSG_ROOT = str(WX_MSG_ROOT)
 SNAP_ROOT = os.path.join(HERE, "dbsnap", "daily")
 OUT_ROOT = os.path.join(HERE, "export")
 KEEP_DAYS = 14
@@ -103,7 +101,7 @@ def cleanup(root, keep):
                    if os.path.isdir(os.path.join(root, d))], reverse=True)
     for d in dirs[keep:]:
         shutil.rmtree(os.path.join(root, d), ignore_errors=True)
-        log(f"清理旧目录: {root}\\{d}")
+        log(f"清理旧目录: {os.path.join(root, d)}")
 
 
 def build_session_names(data, name_map):
@@ -195,15 +193,34 @@ def keyword_scan(out_dir):
 
 
 def notify(title, body):
-    try:
-        from win11toast import toast
-        toast(title, body, duration="short")
-    except Exception as e:
-        log(f"toast 失败: {e}")
+    if sys.platform == "darwin":
+        try:
+            subprocess.run(
+                [
+                    "osascript",
+                    "-e", "on run argv",
+                    "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+                    "-e", "end run",
+                    "--",
+                    str(title),
+                    str(body),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=10,
+            )
+        except Exception as e:
+            log(f"桌面通知失败: {e}")
+    elif os.name == "nt":
+        try:
+            from win11toast import toast
+            toast(title, body, duration="short")
+        except Exception as e:
+            log(f"toast 失败: {e}")
     # 手机推送（飞书群机器人，线一活动提醒；webhook 未配置时静默跳过）
     try:
         sys.path.insert(0, os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
         import feishu_notify
         ok, msg = feishu_notify.send_text(title, body)
         if not ok:
@@ -213,6 +230,10 @@ def notify(title, body):
 
 
 def main():
+    from wx_paths import WX_DB_STORAGE, WX_MSG_ROOT
+    db_root = str(WX_DB_STORAGE)
+    msg_root = str(WX_MSG_ROOT)
+
     log("=== 增量导出开始 ===")
     today = time.strftime("%Y-%m-%d")
     snap_dir = os.path.join(SNAP_ROOT, today)
@@ -223,7 +244,7 @@ def main():
     snap_ts = time.time()
     wal_sizes = {}
     for sub, name in DBS:
-        src = os.path.join(DB_ROOT, sub, name)
+        src = os.path.join(db_root, sub, name)
         if os.path.exists(src):
             shutil.copy2(src, os.path.join(snap_dir, name))
         wal = src + "-wal"
@@ -335,9 +356,9 @@ def main():
         if archive_enabled:
             session_names = build_session_names(data, name_map)
             stats = archive_media(
-                os.path.join(MSG_ROOT, "attach"),
-                os.path.join(MSG_ROOT, "file"),
-                os.path.join(MSG_ROOT, "video"),
+                os.path.join(msg_root, "attach"),
+                os.path.join(msg_root, "file"),
+                os.path.join(msg_root, "video"),
                 os.path.join(HERE, "media"),
                 session_names, aes_key=load_image_key())
             log(f"媒体归档: 图片 {stats['images']}（解密 {stats['images_dec']}）"

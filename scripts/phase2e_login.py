@@ -27,11 +27,6 @@ POST_LOGIN_WATCH = 120  # 登录信号后继续观察 120 秒
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "candidates.json")
 
-SIGNAL_DBS = [
-    str(WX_DB_STORAGE / "message" / "message_0.db"),
-    str(WX_DB_STORAGE / "contact" / "contact.db"),
-]
-
 CAND_JS = r"""
 var sendBudget = 50, sendCount = 0, sendWindowStart = Date.now();
 var T = new Uint8Array(256);
@@ -126,6 +121,9 @@ setInterval(install, %d);
 
 
 def toast(title, body):
+    if sys.platform != "win32":
+        print(f"[{title}] {body}", flush=True)
+        return
     ps = (
         "Add-Type -AssemblyName System.Windows.Forms;"
         "$n=[System.Windows.Forms.NotifyIcon]::new();"
@@ -138,6 +136,15 @@ def toast(title, body):
 
 
 def main():
+    if sys.platform != "win32":
+        sys.exit(
+            "[!] phase2e_login.py 是基于 Windows Weixin.dll PE 偏移的实验性脚本。\n"
+            "    macOS 请使用：sudo python3 vendor/wcdb_key_tool_macos.py extract"
+        )
+    signal_dbs = [
+        str(WX_DB_STORAGE / "message" / "message_0.db"),
+        str(WX_DB_STORAGE / "contact" / "contact.db"),
+    ]
     anchor_list, _ = load_anchors()
     dev = frida.get_local_device()
 
@@ -192,7 +199,7 @@ def main():
 
     def db_signal_mtimes():
         out = []
-        for db in SIGNAL_DBS:
+        for db in signal_dbs:
             try:
                 out.append(os.path.getmtime(db))
             except OSError:

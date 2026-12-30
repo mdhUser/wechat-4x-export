@@ -15,7 +15,7 @@ import struct
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import unpad
 
-V1_AES_KEY = bytes.fromhex("cfcd208495d565ef")  # md5("0")[:16]，固定值
+V1_AES_KEY = b"cfcd208495d565ef"  # md5("0").hexdigest()[:16] 的 16 字节 ASCII，固定值
 V1_XOR_KEY = 0x88
 V2_XOR_KEY = 0xED  # 本机实测：3 个会话缩略图尾部 FF D9 反推一致
 

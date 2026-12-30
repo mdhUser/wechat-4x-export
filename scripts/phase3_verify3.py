@@ -16,22 +16,17 @@ import os
 import sys
 import struct
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
 from Crypto.Hash import HMAC, SHA512, SHA1
 from Crypto.Protocol.KDF import PBKDF2
 from Crypto.Cipher import AES
 from wx_paths import WX_DB_STORAGE, WX_MSG_ROOT  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 CAND_FILE = os.path.join(HERE, "candidates.json")
 OUT = os.path.join(HERE, "db_key.json")
-
-DBS = [
-    str(WX_DB_STORAGE / "message" / "message_0.db"),
-    str(WX_DB_STORAGE / "contact" / "contact.db"),
-    str(WX_DB_STORAGE / "session" / "session.db"),
-    str(WX_DB_STORAGE / "sns" / "sns.db"),
-    str(WX_DB_STORAGE / "favorite" / "favorite.db"),
-]
 
 PAGE_SIZES = [4096, 65536, 1024, 2048, 8192, 16384, 32768]
 
@@ -154,7 +149,14 @@ def main():
     cands.sort(key=lambda x: (x[1].get("anchor") != "a0006",
                               -(x[1].get("freq", 0))))
 
-    for db in DBS:
+    dbs = [
+        str(WX_DB_STORAGE / "message" / "message_0.db"),
+        str(WX_DB_STORAGE / "contact" / "contact.db"),
+        str(WX_DB_STORAGE / "session" / "session.db"),
+        str(WX_DB_STORAGE / "sns" / "sns.db"),
+        str(WX_DB_STORAGE / "favorite" / "favorite.db"),
+    ]
+    for db in dbs:
         page = read_page(db)
         if page is None:
             continue

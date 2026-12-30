@@ -22,9 +22,10 @@ import sys
 from Crypto.Hash import HMAC, SHA512
 from Crypto.Protocol.KDF import PBKDF2
 from Crypto.Cipher import AES
-from wx_paths import WX_DB_STORAGE, WX_MSG_ROOT  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 
 
 class EncKeyRing:
@@ -275,16 +276,18 @@ def main():
 
     master = load_master(args.key)
 
-    DB_DIR = str(WX_DB_STORAGE)
-    DBS = [
-        (os.path.join(DB_DIR, "message", "message_0.db"), "message_0"),
-        (os.path.join(DB_DIR, "contact", "contact.db"), "contact"),
-        (os.path.join(DB_DIR, "session", "session.db"), "session"),
-        (os.path.join(DB_DIR, "sns", "sns.db"), "sns"),
-        (os.path.join(DB_DIR, "favorite", "favorite.db"), "favorite"),
-    ]
     if args.db:
         DBS = [(args.db, os.path.splitext(os.path.basename(args.db))[0])]
+    else:
+        from wx_paths import WX_DB_STORAGE
+        DB_DIR = str(WX_DB_STORAGE)
+        DBS = [
+            (os.path.join(DB_DIR, "message", "message_0.db"), "message_0"),
+            (os.path.join(DB_DIR, "contact", "contact.db"), "contact"),
+            (os.path.join(DB_DIR, "session", "session.db"), "session"),
+            (os.path.join(DB_DIR, "sns", "sns.db"), "sns"),
+            (os.path.join(DB_DIR, "favorite", "favorite.db"), "favorite"),
+        ]
 
     for path, label in DBS:
         if not os.path.exists(path):

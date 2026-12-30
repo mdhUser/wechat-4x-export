@@ -18,6 +18,8 @@ import time
 from Crypto.Cipher import AES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 KEY_PATH = os.path.join(HERE, "image_key.json")
 DLL = r"C:\Program Files\Tencent\Weixin\4.1.13.61\Weixin.dll"
 MAX_SECONDS = 480
@@ -31,32 +33,34 @@ HOOKS = [
     ("f5210", 0x5F5210),
 ]
 
-# ---------- .pdata 校验函数头 ----------
-with open(DLL, "rb") as f:
-    pe = f.read()
-e_lfanew = struct.unpack_from("<I", pe, 0x3C)[0]
-opt_off = e_lfanew + 24
-opt_size = struct.unpack_from("<H", pe, e_lfanew + 20)[0]
-num_sec = struct.unpack_from("<H", pe, e_lfanew + 6)[0]
-sec_off = opt_off + opt_size
-SECS = {}
-for i in range(num_sec):
-    o = sec_off + i * 40
-    name = pe[o:o + 8].rstrip(b"\x00").decode("ascii", "replace")
-    vsize = struct.unpack_from("<I", pe, o + 8)[0]
-    va = struct.unpack_from("<I", pe, o + 12)[0]
-    raw_size = struct.unpack_from("<I", pe, o + 16)[0]
-    raw_off = struct.unpack_from("<I", pe, o + 20)[0]
-    SECS[name] = (va, vsize, raw_off, raw_size)
 
-_, _, p_raw_off, p_raw_size = SECS[".pdata"]
-HEADS = set()
-for i in range(p_raw_size // 12):
-    begin, end, uw = struct.unpack_from("<III", pe, p_raw_off + i * 12)
-    if begin:
-        HEADS.add(begin)
-for a, rva in HOOKS:
-    print(f"  hook {a:6s} RVA=0x{rva:X} {'✓ 函数头' if rva in HEADS else '⚠ 非函数头'}")
+def _check_pe_pdata():
+    """校验 Windows Weixin.dll 的 .pdata 函数头。"""
+    with open(DLL, "rb") as f:
+        pe = f.read()
+    e_lfanew = struct.unpack_from("<I", pe, 0x3C)[0]
+    opt_off = e_lfanew + 24
+    opt_size = struct.unpack_from("<H", pe, e_lfanew + 20)[0]
+    num_sec = struct.unpack_from("<H", pe, e_lfanew + 6)[0]
+    sec_off = opt_off + opt_size
+    secs = {}
+    for i in range(num_sec):
+        o = sec_off + i * 40
+        name = pe[o:o + 8].rstrip(b"\x00").decode("ascii", "replace")
+        vsize = struct.unpack_from("<I", pe, o + 8)[0]
+        va = struct.unpack_from("<I", pe, o + 12)[0]
+        raw_size = struct.unpack_from("<I", pe, o + 16)[0]
+        raw_off = struct.unpack_from("<I", pe, o + 20)[0]
+        secs[name] = (va, vsize, raw_off, raw_size)
+
+    _, _, p_raw_off, p_raw_size = secs[".pdata"]
+    heads = set()
+    for i in range(p_raw_size // 12):
+        begin, end, uw = struct.unpack_from("<III", pe, p_raw_off + i * 12)
+        if begin:
+            heads.add(begin)
+    for a, rva in HOOKS:
+        print(f"  hook {a:6s} RVA=0x{rva:X} {'✓ 函数头' if rva in heads else '⚠ 非函数头'}")
 
 # ---------- AES 工具 ----------
 SBOX = (
@@ -101,15 +105,18 @@ def is_head(b16):
 
 
 def find_samples():
-    root = os.path.expanduser(r"~\Documents\xwechat_files")
+    from wx_paths import discover_all
     s16, s32 = [], []
-    for d1 in os.listdir(root):
-        attach = os.path.join(root, d1, "msg", "attach")
+    for acct in discover_all():
+        attach = str(acct / "msg" / "attach")
         if not os.path.isdir(attach):
             continue
         for d2 in os.listdir(attach):
-            for d3 in os.listdir(os.path.join(attach, d2)):
-                imgdir = os.path.join(attach, d2, d3, "Img")
+            p2 = os.path.join(attach, d2)
+            if not os.path.isdir(p2):
+                continue
+            for d3 in os.listdir(p2):
+                imgdir = os.path.join(p2, d3, "Img")
                 if not os.path.isdir(imgdir):
                     continue
                 for fn in os.listdir(imgdir):
@@ -117,7 +124,7 @@ def find_samples():
                         continue
                     with open(os.path.join(imgdir, fn), "rb") as f:
                         data = f.read(47)
-                    if data[:6] == b"\x07\x08V2\x08\x07":
+                    if len(data) == 47 and data[:6] == b"\x07\x08V2\x08\x07":
                         s16.append(data[15:31])
                         s32.append(data[15:47])
                         if len(s16) >= 3:
@@ -211,6 +218,12 @@ setInterval(install, 100);
 
 
 def main():
+    if sys.platform != "win32":
+        sys.exit(
+            "[!] hook_image_key3.py 是基于 Windows Weixin.dll PE 偏移的实验性脚本。\n"
+            "    macOS 请使用：sudo python3 scripts/find_image_key.py"
+        )
+    _check_pe_pdata()
     sample16, sample32 = find_samples()
     print(f"样本: {len(sample16)} 个 V2 缩略图", flush=True)
 

@@ -145,15 +145,15 @@ if __name__ == "__main__":
     # 独立运行：自己构建会话名映射（解密 contact.db）
     import hashlib
     import sqlite3
+    import sys
+    sys.path.insert(0, HERE)
     from decrypt_db import decrypt_db, load_master
     from export_chat import load_name_map, sanitize_name
+    from wx_paths import WX_DB_STORAGE, WX_MSG_ROOT
 
     m = load_master(os.path.join(HERE, "db_key.json"))
-    base = os.path.expanduser(r"~\Documents\xwechat_files")
-    acc = next(os.path.join(base, d) for d in os.listdir(base)
-               if os.path.isdir(os.path.join(base, d, "msg")))
-    db_root = os.path.join(acc, "db_storage")
-    msg = os.path.join(acc, "msg")
+    db_root = str(WX_DB_STORAGE)
+    msg = str(WX_MSG_ROOT)
 
     cdata = decrypt_db(os.path.join(db_root, "contact", "contact.db"),
                        m, verify_mac=False)
@@ -162,13 +162,23 @@ if __name__ == "__main__":
     mdata = decrypt_db(os.path.join(db_root, "message", "message_0.db"),
                        m, verify_mac=False)
     tmp = os.path.join(HERE, "_tmp_names.db")
-    open(tmp, "wb").write(mdata)
+    with open(tmp, "wb") as f:
+        f.write(mdata)
     con = sqlite3.connect(tmp)
-    cur = con.cursor()
-    cur.execute("SELECT user_name FROM Name2Id")
-    users = [r[0] for r in cur.fetchall() if r[0]]
-    con.close()
-    os.remove(tmp)
+    try:
+        cur = con.cursor()
+        cur.execute("SELECT * FROM Name2Id LIMIT 1")
+        cols = [d[0] for d in cur.description]
+        col = "user_name" if "user_name" in cols else (
+            "UsrName" if "UsrName" in cols else cols[0])
+        cur.execute(f'SELECT "{col}" FROM Name2Id')
+        users = [r[0] for r in cur.fetchall() if r[0]]
+    finally:
+        con.close()
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
     session_names = {}
     for u in users:
         if isinstance(u, bytes):
